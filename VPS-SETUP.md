@@ -112,17 +112,14 @@ cd /var/www/uniteknik
 # Dependencies yükle
 npm install
 
-# Production build
+# Production build (out klasörünü oluşturur)
 npm run build
 
-# PM2 ile çalıştır
-pm2 start npm --name "uniteknik" -- start
-pm2 save
-
-# Kontrol et
-pm2 status
-pm2 logs uniteknik
+# Build başarılı mı kontrol et
+ls -la out/
 ```
+
+**Not:** Static export kullandığımız için PM2'ye gerek yok. Nginx doğrudan `out` klasöründeki dosyaları serve edecek.
 
 ---
 
@@ -133,25 +130,34 @@ pm2 logs uniteknik
 nano /etc/nginx/sites-available/uniteknik
 ```
 
-### Config içeriği:
+### Config içeriği (Static Export için):
 ```nginx
 server {
     listen 80;
     server_name uniteknik.com www.uniteknik.com;
-
+    
+    root /var/www/uniteknik/out;
+    index index.html;
+    
+    # Try files, fallback to index.html for SPA routing
     location / {
-        proxy_pass http://localhost:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_cache_bypass $http_upgrade;
+        try_files $uri $uri/ /index.html;
     }
+    
+    # Static assets caching
+    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+    
+    # Security headers
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer-when-downgrade" always;
 }
 ```
+
+**Not:** Bu konfigürasyon static export için. Nginx doğrudan `out` klasöründeki dosyaları serve eder. PM2'ye gerek yoktur.
 
 ### Site'ı aktif et:
 ```bash
@@ -227,45 +233,52 @@ Proje güncellerken:
 ```bash
 cd /var/www/uniteknik
 
-# Git ile güncelle (eğer git kullanıyorsanız)
+# Git ile güncelle
 git pull origin main
-
-# Veya yeni dosyaları upload edin
 
 # Dependencies güncelle
 npm install
 
-# Yeniden build et
+# Yeniden build et (out klasörünü günceller)
 npm run build
 
-# PM2'yi restart et
-pm2 restart uniteknik
-
-# Nginx reload (gerekirse)
+# Nginx reload (yeni static dosyaları serve etmek için)
 systemctl reload nginx
 ```
+
+**Not:** Static export kullandığımız için PM2 restart'a gerek yok. Sadece build yapıp nginx reload yeterli.
 
 ---
 
 ## 🆘 Sorun Giderme
 
-### PM2 çalışmıyor:
+### Nginx 404 Error:
 ```bash
-pm2 delete uniteknik
-pm2 start npm --name "uniteknik" -- start
-pm2 save
+# out klasörü var mı kontrol et
+ls -la /var/www/uniteknik/out
+
+# Build yapılmış mı kontrol et
+cd /var/www/uniteknik
+npm run build
+
+# Nginx config test
+nginx -t
+
+# Nginx error logları kontrol et
+tail -f /var/log/nginx/error.log
 ```
 
 ### Nginx 502 Error:
 ```bash
-# PM2 çalışıyor mu kontrol et
-pm2 status
-
-# Port 3000 kullanımda mı
-netstat -tlnp | grep :3000
-
 # Nginx config test
 nginx -t
+
+# Nginx error logları
+tail -f /var/log/nginx/error.log
+
+# out klasörü izinleri kontrol et
+ls -la /var/www/uniteknik/out
+chown -R www-data:www-data /var/www/uniteknik/out
 ```
 
 ### Domain erişim sorunu:
